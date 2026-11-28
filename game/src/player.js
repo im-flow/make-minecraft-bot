@@ -179,11 +179,11 @@ export class Player {
     this.vz += (wishZ * speed - this.vz) * Math.min(1, accel * dt);
 
     const g = PLAYER.gravity * this.gravityDir;
-    this.vy -= g * dt;
+    this.vy += g * dt;
     if (Math.abs(this.vy) > PLAYER.maxFall) this.vy = Math.sign(this.vy) * PLAYER.maxFall;
 
     if (intent.jump && this.onGround) {
-      this.vy = PLAYER.jump * this.gravityDir;
+      this.vy = -PLAYER.jump * this.gravityDir;
       this.onGround = false;
     }
 

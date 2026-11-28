@@ -24,6 +24,9 @@ function topY(game, x, z) {
 
 export function stageShot(name, host) {
   const game = host.game;
+  // shots.json calls the bookends "start" and "end"; keep those names working too.
+  if (name === 'start') name = 'title';
+  if (name === 'end') name = 'flip';
   host.clearSave();
   // A staged frame loads no audio and must not pause when pointer lock is absent.
   host.sfx.enabled = false;
