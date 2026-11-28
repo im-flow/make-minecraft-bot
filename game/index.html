@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OVERUNDER — a floating-island sandbox where gravity is a choice</title>
+<meta name="description" content="OVERUNDER: mine, build and survive a floating-island archipelago where G flips your gravity. Charge the sky core with twelve Gravitite shards.">
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="OVERUNDER: a voxel sky-world of floating islands; press G to flip gravity"></canvas>
+
+<div id="hud" class="hidden" aria-hidden="true">
+  <div id="stats">
+    <div class="stat-row"><span class="stat-label">LIFE</span><div id="hearts" class="pips"></div></div>
+    <div class="stat-row"><span class="stat-label">FOOD</span><div id="hunger" class="pips hunger"></div></div>
+  </div>
+
+  <div id="objective">
+    <span id="objective-icon" class="icon"></span>
+    <div id="objective-text">
+      <strong id="shard-count">0 / 12</strong>
+      <span>Gravitite shards to charge the core</span>
+    </div>
+  </div>
+
+  <div id="clock">Day 1 · Daylight</div>
+  <div id="gravity-chip" class="normal"><b>GRAVITY</b><span id="gravity-value">DOWN ↓</span><em>G to flip</em></div>
+
+  <div id="crosshair"><span class="bar h"></span><span class="bar v"></span><dot></dot><svg id="dig-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" /></svg></div>
+
+  <div id="toast" class="hidden"></div>
+
+  <div id="bottom">
+    <div id="hotbar"></div>
+    <div id="hint">WASD move · Space jump · G flip gravity · click mine · right-click place · E pack</div>
+  </div>
+
+  <div id="lock-hint" class="hidden">Click to look around</div>
+  <div id="damage-flash"></div>
+  <div id="flip-flash"></div>
+</div>
+
+<main id="screens">
+  <section id="screen-title" class="screen title-screen">
+    <div class="title-inner">
+      <p class="eyebrow">A SKY-BOUND VOXEL SANDBOX</p>
+      <h1>OVER<span>UNDER</span></h1>
+      <p class="tagline">Up is a choice.</p>
+      <div class="twist">
+        <span class="twist-tag">THE TWIST</span>
+        <p><kbd>G</kbd> flips your gravity. Fall <b>upward</b>, walk on the underside of the islands, mine them from below, and catch the violet <b>Gravitite</b> that floats away when you break it.</p>
+      </div>
+      <div class="title-actions">
+        <button id="btn-play" class="btn primary">Play</button>
+        <button id="btn-continue" class="btn hidden">Continue</button>
+        <button id="btn-help" class="btn">How to play</button>
+        <button id="btn-sound" class="btn ghost" title="Toggle sound">Sound: on</button>
+      </div>
+      <p class="title-foot">Twelve shards charge the sky core. The void does not forgive.</p>
+    </div>
+  </section>
+
+  <section id="screen-help" class="screen hidden">
+    <div class="panel">
+      <h2>How to play</h2>
+      <p class="lede">Scavenge a broken archipelago. Charge the sky core with <b>12 Gravitite shards</b> — mined from the glowing violet seams on the <b>undersides</b> of the islands.</p>
+      <div class="help-grid">
+        <div>
+          <h3>Controls</h3>
+          <ul class="keys">
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Walk</span></li>
+            <li><kbd>Mouse</kbd><span>Look (click to lock)</span></li>
+            <li><kbd>Space</kbd><span>Jump / swim</span></li>
+            <li><kbd>Shift</kbd><span>Sprint</span></li>
+            <li><kbd>G</kbd><span><b>Flip gravity</b></span></li>
+            <li><kbd>Left click</kbd><span>Mine / strike</span></li>
+            <li><kbd>Right click</kbd><span>Place block</span></li>
+            <li><kbd>1</kbd>–<kbd>9</kbd> / <kbd>Wheel</kbd><span>Hotbar</span></li>
+            <li><kbd>E</kbd><span>Pack &amp; crafting</span></li>
+            <li><kbd>Esc</kbd><span>Pause</span></li>
+          </ul>
+        </div>
+        <div>
+          <h3>The twist: gravity ore</h3>
+          <p>Press <kbd>G</kbd> and you fall upward. Your feet find the ceiling of an island, your pick reaches its underside, and the sky is just another floor. Flip back to drop.</p>
+          <p>Gravitite seams grow on every island's belly. Break one and the shard drifts <b>up</b> — chase it, or flip and meet it halfway.</p>
+          <h3>Stay alive</h3>
+          <p>Your life and hunger bars drain as you work. Eat <b>Trail Rations</b> (craft from canopy, or take them from a Woolkin). At night, <b>Husks</b> and <b>Shades</b> climb up and hunt. Fall off an island and the void takes two shards.</p>
+          <p>Torches keep a camp lit. Picks mine faster. The bridges between clusters are broken — build them back.</p>
+        </div>
+      </div>
+      <div class="panel-actions">
+        <button id="btn-help-back" class="btn primary">Back</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-pause" class="screen hidden">
+    <div class="panel narrow">
+      <p class="eyebrow">PAUSED</p>
+      <h2>The sky holds its breath</h2>
+      <p class="lede" id="pause-stats">—</p>
+      <div class="panel-actions column">
+        <button id="btn-resume" class="btn primary">Resume</button>
+        <button id="btn-pause-help" class="btn">How to play</button>
+        <button id="btn-save-quit" class="btn">Save &amp; quit to title</button>
+      </div>
+      <p class="fine">Your world is saved in this browser.</p>
+    </div>
+  </section>
+
+  <section id="screen-pack" class="screen hidden">
+    <div class="panel wide">
+      <div class="pack-head">
+        <h2>Pack &amp; workbench</h2>
+        <div class="pack-hint">Click a slot to move it between the belt and the satchel · <kbd>E</kbd> to close</div>
+      </div>
+      <div class="pack-body">
+        <div class="pack-left">
+          <h3>Satchel</h3>
+          <div id="pack-grid" class="grid"></div>
+          <h3>Belt</h3>
+          <div id="pack-hotbar" class="grid hotbar-grid"></div>
+        </div>
+        <div class="pack-right">
+          <h3>Workbench</h3>
+          <div id="recipes"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-dead" class="screen hidden">
+    <div class="panel narrow danger">
+      <p class="eyebrow">THE VOID</p>
+      <h2 id="dead-title">You fell out of the sky</h2>
+      <p class="lede" id="dead-text">Two shards slipped away into the dark. Your pack is intact.</p>
+      <div class="panel-actions">
+        <button id="btn-respawn" class="btn primary">Respawn</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="screen-won" class="screen hidden">
+    <div class="panel narrow win">
+      <p class="eyebrow">THE CORE SINGS</p>
+      <h2>Twelve shards. One upside-down sky.</h2>
+      <p class="lede" id="won-text">You charged the core.</p>
+      <div class="panel-actions">
+        <button id="btn-restart" class="btn primary">Play again</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="boot">carving islands…</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
