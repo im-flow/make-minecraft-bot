@@ -3,7 +3,7 @@
 // is shaded by its direction so blocks read as cubes without a lightmap. Water is meshed into
 // its own buffer so the renderer can blend it after the solid ground.
 
-import { AIR, BLOCKS, CHUNK, TORCH, WATER, WORLD } from './config.js';
+import { AIR, BLOCKS, CHUNK, SHARD_TORCH, TORCH, WATER, WORLD } from './config.js';
 import { tileUV } from './atlas.js';
 
 const TORCH_TILE = 15;
@@ -96,11 +96,11 @@ function emitFace(world, buffer, bx, by, bz, face, tile, x, y, z, scale = 1, off
 }
 
 /** A torch is a narrow post, not a full cube: four sides and a glowing top. */
-function emitTorch(world, buffer, bx, by, bz) {
+function emitTorch(world, buffer, bx, by, bz, tile = TORCH_TILE) {
   const a = 0.15;
   const b = 0.85;
   const h = 0.64;
-  const t = tileUV(TORCH_TILE);
+  const t = tileUV(tile);
   const sides = [
     { corners: [[a, 0, b], [b, 0, b], [b, h, b], [a, h, b]], shade: 0.95 },
     { corners: [[b, 0, a], [a, 0, a], [a, h, a], [b, h, a]], shade: 0.8 },
@@ -141,7 +141,11 @@ export function buildChunkMesh(world, cx, cz) {
         const block = BLOCKS[id];
         if (!block) continue;
         if (id === TORCH) {
-          emitTorch(world, opaque, x, y, z);
+          emitTorch(world, opaque, x, y, z, TORCH_TILE);
+          continue;
+        }
+        if (id === SHARD_TORCH) {
+          emitTorch(world, opaque, x, y, z, 29);
           continue;
         }
         if (block.liquid) {

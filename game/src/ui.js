@@ -3,7 +3,9 @@
 // transient toasts. It reads the game state and never changes it, except through the
 // callbacks handed in by main.js.
 
-import { ITEMS, itemName, itemTile, isBlockItem, SHARDS_TO_WIN } from './config.js';
+import {
+  ITEMS, itemName, itemTile, isBlockItem, SHARDS_TO_WIN, CORE_STAGES, CORE_STAGE_TEXT, coreStageFor,
+} from './config.js';
 import { HOTBAR_SIZE, PACK_SIZE, recipeList } from './inventory.js';
 
 const $ = (id) => document.getElementById(id);
@@ -143,7 +145,47 @@ export class UI {
     }
     const shards = game.inventory.countOf(100);
     $('shard-count').textContent = `${shards} / ${SHARDS_TO_WIN}`;
-    $('clock').textContent = `Day ${game.day} · ${game.clockText}`;
+
+    // The next stage of the Sky Core, always one line and always visible.
+    const stage = coreStageFor(shards);
+    const nextStage = $('next-stage');
+    if (nextStage) {
+      if (stage >= CORE_STAGES.length - 1) nextStage.textContent = 'CORE CHARGED — the sky is yours';
+      else nextStage.textContent = `NEXT: ${CORE_STAGES[stage + 1] - shards} shards → ${CORE_STAGE_TEXT[stage + 1].toLowerCase()}`;
+    }
+
+    $('clock-text').textContent = `Day ${game.day} · ${game.clockText}`;
+    const daybar = $('daybar');
+    const fill = $('daybar-fill');
+    if (daybar && fill) {
+      const frac = game.clockFraction ?? 0;
+      fill.style.width = `${Math.round(frac * 100)}%`;
+      const mark = $('daybar-mark');
+      if (mark) mark.style.left = `${Math.round(frac * 100)}%`;
+      daybar.classList.toggle('night', !!game.isNight);
+    }
+
+    // Night wave: which night it is and how many hunters are still up.
+    const wave = $('night-wave');
+    if (wave) {
+      const hunters = game.mobs.filter((m) => !m.dead && m.hostile).length;
+      const show = !!game.isNight && hunters > 0;
+      wave.classList.toggle('hidden', !show);
+      if (show) wave.textContent = `NIGHT ${Math.max(1, game.nightWave)} · ${hunters} HUNTER${hunters === 1 ? '' : 'S'}`;
+    }
+
+    // Compass to the nearest named Drift: a rotating arrow, a name and a distance.
+    const compass = $('compass');
+    if (compass) {
+      const c = game.compass;
+      const show = c && c.name && c.name !== '—';
+      compass.classList.toggle('hidden', !show);
+      if (show) {
+        $('compass-arrow').style.transform = `rotate(${Math.round(c.angle)}deg)`;
+        $('compass-name').textContent = c.name;
+        $('compass-dist').textContent = `${c.dist}m`;
+      }
+    }
     const chip = $('gravity-chip');
     chip.classList.toggle('flipped', game.player.flip);
     $('gravity-value').textContent = game.player.flip ? 'UP ↑ FLIPPED' : 'DOWN ↓';
@@ -167,8 +209,13 @@ export class UI {
     }
 
     const hint = $('hint');
-    if (game.playTime > 26) hint.classList.add('fade');
-    else hint.classList.remove('fade');
+    if (game.playTime > 30) {
+      hint.classList.add('fade', 'hidden');
+    } else {
+      hint.classList.remove('hidden');
+      if (game.playTime > 26) hint.classList.add('fade');
+      else hint.classList.remove('fade');
+    }
     if (this.toastTimer > 0) {
       this.toastTimer -= 1;
       if (this.toastTimer <= 0) $('toast').classList.add('out');
@@ -231,11 +278,13 @@ export class UI {
       const needs = Object.entries(recipe.in)
         .map(([id, count]) => `${count}× ${itemName(Number(id))}`)
         .join(' + ');
+      const shardLine = recipe.shard ? `<span class="shards">SPENDS ${inv.shardCost(recipe)} SHARDS OF THE CORE</span>` : '';
       button.innerHTML = `
         <span class="icon" style="${this.iconCss(itemTile(recipe.out), 32)}"></span>
         <span>
           <span class="name">${recipe.count > 1 ? `${recipe.count}× ` : ''}${itemName(recipe.out)}</span>
           <span class="need">${needs} — ${recipe.blurb}</span>
+          ${shardLine}
         </span>
         <span class="make">${can ? 'craft' : 'need'}</span>`;
       button.addEventListener('click', (event) => {
@@ -258,6 +307,14 @@ export class UI {
 
   setWon(text) {
     $('won-text').textContent = text;
+  }
+
+  /** Hide any current toast at once (used when staging a screenshot). */
+  clearToast() {
+    this.toastTimer = 0;
+    const el = $('toast');
+    el.textContent = '';
+    el.className = 'hidden';
   }
 
   toast(text, kind = '') {

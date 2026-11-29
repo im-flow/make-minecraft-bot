@@ -78,6 +78,21 @@ export function fbm3(x, y, z, salt = 0) {
   return (value3(x, y, z, salt) * 2 + value3(x * 2.03, y * 2.03, z * 2.03, salt + 29)) / 3;
 }
 
+/**
+ * Deterministic scatter offsets inside a disc, for garden tufts, hanging vines and other
+ * hand-placed-looking decoration. No RNG is consumed, so callers that already draw from
+ * the world's seeded generator keep their sequence.
+ */
+export function scatter(x, z, count, spread, salt = 0) {
+  const out = [];
+  for (let i = 0; i < count; i += 1) {
+    const angle = hash3(x, i, z, salt) * Math.PI * 2;
+    const radius = Math.sqrt(hash3(x, i + 7, z, salt + 11)) * spread;
+    out.push({ dx: Math.round(Math.cos(angle) * radius), dz: Math.round(Math.sin(angle) * radius) });
+  }
+  return out;
+}
+
 /** Pick an element of `list` with the seeded rng. */
 export function pick(rng, list) {
   return list[Math.floor(rng() * list.length) % list.length];

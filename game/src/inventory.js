@@ -66,6 +66,17 @@ export class Inventory {
     return total;
   }
 
+  /** Does the pack hold a crafted item with this property (magnet, anchor)? */
+  hasGear(prop) {
+    if (!prop) return false;
+    return this.slots.some((slot) => slot && ITEMS[slot.id]?.[prop]);
+  }
+
+  /** How many shards a recipe spends, for the workbench's trade-off line. */
+  shardCost(recipe) {
+    return recipe.shard ? (recipe.in[100] ?? 0) : 0;
+  }
+
   remove(id, count) {
     if (this.countOf(id) < count) return false;
     let left = count;

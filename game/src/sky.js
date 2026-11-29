@@ -67,6 +67,9 @@ export function skyState(clock) {
     cloud: blend('cloud'),
     ambient: (PALETTES.day.ambient * wDay + PALETTES.dusk.ambient * wDusk + PALETTES.night.ambient * wNight) / total,
     night,
+    /** How strongly the dusk palette dominates, for the sky's ember band. */
+    dusk: wDusk / total,
+    daylight: Math.max(0, wDay / total),
     daytime: height > 0.02,
     clockFraction: ((clock / DAY_LENGTH) % 1 + 1) % 1,
   };

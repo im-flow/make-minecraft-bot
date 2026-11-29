@@ -4,8 +4,9 @@
 // saved to localStorage between visits.
 
 import {
-  AIR, BLOCKS, DAY_LENGTH, GRAVITITE_ORE, MOBS, PLAYER, SAVE_KEY, SHARDS_TO_WIN, STEP,
-  TORCH, WATER, isBlockItem, itemName, toolStrength, attackDamage,
+  AIR, BLOCKS, CORE_STAGE_TEXT, DAY_LENGTH, GRAVITITE_ORE, ITEMS, MOBS, PLAYER, SAVE_KEY,
+  SHARDS_TO_WIN, STEP, TORCH, WATER, coreStageFor, isBlockItem, itemName, nightHostileCap,
+  toolStrength, attackDamage,
 } from './config.js';
 import { generateWorld } from './worldgen.js';
 import { World } from './world.js';
@@ -46,6 +47,19 @@ const G = {
   target: null,
   spawn: { x: 80.5, y: 70, z: 80.5 },
   surfaces: [],
+  clusters: [],
+  features: { altar: null, underside: null, ruins: [], caches: [] },
+  caches: [],
+  trail: [],
+  projectiles: [],
+  lights: [],
+  openedCaches: new Set(),
+  stage: 0,
+  nightWave: 0,
+  isNight: false,
+  clockFraction: 0,
+  compass: { name: '—', dist: 0, angle: 0 },
+  lightTimer: 0,
   keys: new Set(),
   leftDown: false,
   rightDown: false,
@@ -112,6 +126,23 @@ function buildWorld(seed, saved) {
   const generated = generateWorld(G.world, seed);
   G.spawn = generated.spawn;
   G.surfaces = generated.surfaces;
+  G.clusters = generated.clusters ?? [];
+  G.features = {
+    altar: generated.altar ?? null,
+    underside: generated.underside ?? null,
+    ruins: generated.ruins ?? [],
+    caches: generated.caches ?? [],
+  };
+  const opened = new Set(saved?.openedCaches ?? []);
+  G.caches = G.features.caches.map((cache) => ({ ...cache, opened: opened.has(cache.name) }));
+  const taken = new Set(saved?.takenTrail ?? []);
+  G.trail = (G.features.underside?.trail ?? []).map((shard) => ({
+    ...shard,
+    taken: taken.has(`${shard.x},${shard.y},${shard.z}`),
+  }));
+  G.openedCaches = opened;
+  G.projectiles = [];
+  G.lights = [];
   if (saved?.edits) G.world.applyEdits(saved.edits);
   if (saved?.spawn) G.spawn = saved.spawn;
   clearChunks();
@@ -137,6 +168,10 @@ function newGame() {
   G.wasNight = false;
   G.nightSpawnTimer = 0;
   G.saveTimer = 0;
+  G.nightWave = 0;
+  G.stage = 0;
+  G.projectiles = [];
+  G.openedCaches = new Set();
   spawnPassiveMobs();
   setMode('play');
   ui.setContinueAvailable(hasSave());
@@ -242,6 +277,8 @@ function saveGame() {
     },
     slots: G.inventory.slots,
     selected: G.inventory.selected,
+    openedCaches: Array.from(G.openedCaches),
+    takenTrail: G.trail.filter((t) => t.taken).map((t) => `${t.x},${t.y},${t.z}`),
   };
   try {
     window.localStorage.setItem(SAVE_KEY, JSON.stringify(state));
@@ -287,6 +324,8 @@ function continueGame() {
   G.inventory.version += 1;
   G.clock = Number.isFinite(state.clock) ? state.clock : 42;
   G.playTime = Number.isFinite(state.playTime) ? state.playTime : 0;
+  G.stage = coreStageFor(G.inventory.countOf(100));
+  G.player.anchor = G.inventory.countOf(113) > 0;
   G.mobs = [];
   G.drops = [];
   G.particles = [];
@@ -350,6 +389,16 @@ function eatRation() {
   ui.toast('Trail ration eaten. Hunger restored.', 'good');
 }
 
+/** A loose item that drifts, then homes in on the player. */
+function spawnPickup(id, x, y, z) {
+  G.drops.push({ id, x, y, z, t: 0, phase: Math.random() * Math.PI * 2 });
+}
+
+/** Does the pack hold a crafted tool with this property? */
+function hasGear(prop) {
+  return G.inventory.slots.some((slot) => slot && ITEMS[slot.id]?.[prop]);
+}
+
 /** Strike whatever mob is under the crosshair, if one is close and in front. */
 function attackNearest() {
   if (G.attackCooldown > 0) return false;
@@ -378,12 +427,14 @@ function attackNearest() {
   G.attackCooldown = 0.34;
   sfx.mobHit();
   if (killed) {
-    if (best.type === 'woolkin') {
-      G.inventory.add(106, 1);
-      ui.toast('Woolkin gave up a Trail Ration.', 'good');
-    } else {
-      ui.toast(`${MOBS[best.type].name} dissolved into the night.`, 'good');
-    }
+    const def = MOBS[best.type];
+    if (def.drop) spawnPickup(def.drop, best.x, best.y + def.height * 0.5, best.z);
+    ui.toast(
+      best.type === 'woolkin'
+        ? 'Woolkin gave up a Trail Ration.'
+        : `${def.name} dropped ${itemName(def.drop)}.`,
+      'good',
+    );
   }
   return true;
 }
@@ -412,9 +463,7 @@ function breakBlock(x, y, z) {
   sfx.dig(kind);
 
   if (id === GRAVITITE_ORE) {
-    G.drops.push({
-      id: 100, x: x + 0.5, y: y + 0.6, z: z + 0.5, t: 0, phase: Math.random() * 6,
-    });
+    spawnPickup(100, x + 0.5, y + 0.6, z + 0.5);
     ui.toast('Gravitite! The shard floats upward — catch it.', 'good');
   } else if (block.drop) {
     const dropId = block.drop;
@@ -503,6 +552,136 @@ function damagePlayer(amount, mob) {
   if (G.player.health <= 0) dieToMob(mob);
 }
 
+/* --------------------------------------------------------------- systems */
+
+/** Open a Drift loot cache when the player gets close enough to touch it. */
+function updateCaches() {
+  for (const cache of G.caches) {
+    if (cache.opened) continue;
+    const dx = G.player.x - cache.x;
+    const dy = (G.player.y + 0.9) - cache.y;
+    const dz = G.player.z - cache.z;
+    if (Math.hypot(dx, dy, dz) > 2.4) continue;
+    cache.opened = true;
+    G.openedCaches.add(cache.name);
+    const shards = cache.shards ?? 2;
+    G.inventory.add(100, shards);
+    if (cache.pick && G.inventory.spaceFor(cache.pick, 1)) G.inventory.add(cache.pick, 1);
+    sfx.loot();
+    ui.toast(`${cache.name}: +${shards} shards${cache.pick ? ` · ${itemName(cache.pick)}` : ''}`, 'good');
+  }
+}
+
+/** Violet mote trail under the hub: collectable only while gravity is flipped. */
+function updateTrail() {
+  if (!G.player.flip) return;
+  for (const shard of G.trail) {
+    if (shard.taken) continue;
+    const d = Math.hypot(shard.x - G.player.x, shard.y - (G.player.y + 1.2), shard.z - G.player.z);
+    if (d > 1.35) continue;
+    shard.taken = true;
+    G.inventory.add(100, 1);
+    sfx.pickup();
+    ui.toast('Underside shard collected.', 'good');
+  }
+}
+
+/** Shade bolts: fly straight, break on stone, hurt on contact. */
+function updateProjectiles(dt) {
+  for (const p of G.projectiles) {
+    p.life -= dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.z += p.vz * dt;
+    if (p.life <= 0) continue;
+    if (G.world.isSolid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))) {
+      p.life = 0;
+      continue;
+    }
+    const d = Math.hypot(p.x - G.player.x, p.y - (G.player.y + 0.95), p.z - G.player.z);
+    if (d < 0.8) {
+      p.life = 0;
+      damagePlayer(p.damage, null);
+    }
+  }
+  G.projectiles = G.projectiles.filter((p) => p.life > 0);
+}
+
+function spawnShadeProjectile(mob, def) {
+  const ox = mob.x;
+  const oy = mob.y + def.height * 0.6;
+  const oz = mob.z;
+  const tx = G.player.x;
+  const ty = G.player.y + 1.1;
+  const tz = G.player.z;
+  const len = Math.hypot(tx - ox, ty - oy, tz - oz) || 1;
+  G.projectiles.push({
+    x: ox, y: oy, z: oz,
+    vx: ((tx - ox) / len) * 11,
+    vy: ((ty - oy) / len) * 11 + 1.4,
+    vz: ((tz - oz) / len) * 11,
+    life: 4,
+    damage: def.damage ?? 3,
+  });
+  sfx.shadeShot();
+}
+
+/** Torches near the player, rebuilt a few times a second for the shader's light pool. */
+function updateLights() {
+  G.lights = G.world.collectLights(
+    Math.floor(G.player.x), Math.floor(G.player.y), Math.floor(G.player.z), 17,
+  );
+}
+
+/** Shades will not cross violet torchlight. */
+function isRepelled(mob) {
+  if (mob.type !== 'shade') return false;
+  return G.lights.some((light) => light.violet
+    && Math.hypot(light.x - mob.x, light.z - mob.z) < 4.6
+    && Math.abs(light.y - mob.y) < 3.2);
+}
+
+/** One startled Woolkin sends the whole little herd running. */
+function alertHerd(source) {
+  for (const mob of G.mobs) {
+    if (mob === source || mob.dead || mob.type !== 'woolkin') continue;
+    if (Math.hypot(mob.x - source.x, mob.z - source.z) > 9) continue;
+    mob.moving = true;
+    mob.timer = 2.4;
+    mob.wander = Math.atan2(mob.x - G.player.x, mob.z - G.player.z);
+  }
+}
+
+/** Compass heading and distance to the nearest Drift ruin (a shard cluster). */
+function updateCompass() {
+  let best = null;
+  let bestDist = Infinity;
+  for (const ruin of G.features.ruins) {
+    // The inverted Drift only reads on the compass while gravity is flipped.
+    if (ruin.inverted && !G.player.flip) continue;
+    const d = Math.hypot(ruin.x - G.player.x, ruin.z - G.player.z);
+    if (d < bestDist) {
+      bestDist = d;
+      best = ruin;
+    }
+  }
+  if (!best) {
+    G.compass = { name: '—', dist: 0, angle: 0 };
+    return;
+  }
+  const dx = best.x - G.player.x;
+  const dz = best.z - G.player.z;
+  const sin = Math.sin(G.player.yaw);
+  const cos = Math.cos(G.player.yaw);
+  const right = dx * cos - dz * sin;
+  const forward = -dx * sin - dz * cos;
+  G.compass = {
+    name: best.name ?? 'Drift ruin',
+    dist: Math.round(bestDist),
+    angle: (Math.atan2(right, forward) * 180) / Math.PI,
+  };
+}
+
 /* --------------------------------------------------------------- simulation */
 
 function stepPlay(dt) {
@@ -556,16 +735,25 @@ function stepPlay(dt) {
 
   // Mobs.
   const night = !isDaytime(G.clock);
+  G.isNight = night;
+  G.clockFraction = ((G.clock / DAY_LENGTH) % 1 + 1) % 1;
+  G.player.anchor = G.inventory.hasGear('anchor');
   updateMobs(G.mobs, dt, {
     world: G.world,
     player: G.player,
     isNight: night,
     damagePlayer,
     onKill: () => {},
+    isRepelled,
+    alertHerd,
+    spawnProjectile: spawnShadeProjectile,
   });
   if (G.mobs.length > 40) G.mobs = G.mobs.filter((m) => !m.dead || Math.random() < 0.5);
   if (night && !G.wasNight) {
-    ui.toast('Night falls. Husks and Shades are climbing out of the dark.', 'warn');
+    G.nightWave += 1;
+    G.nightSpawnTimer = 0;
+    ui.toast(`NIGHT ${G.nightWave}: up to ${nightHostileCap(G.nightWave)} hunters. Hold until dawn.`, 'warn');
+    sfx.nightfall();
   }
   if (!night && G.wasNight) ui.toast('Dawn. The night-walkers burn away.', 'good');
   G.wasNight = night;
@@ -574,25 +762,55 @@ function stepPlay(dt) {
     G.nightSpawnTimer -= dt;
     if (G.nightSpawnTimer <= 0) {
       G.nightSpawnTimer = 7;
-      spawnNightPack(G.mobs, G.world, G.surfaces, G.player, G.rng, 6);
+      spawnNightPack(G.mobs, G.world, G.surfaces, G.player, G.rng, nightHostileCap(Math.max(1, G.nightWave)));
     }
   }
 
-  // Loose shards drift upward, then home in.
+  // Altar loot, the underside shard trail, Shade bolts and the torchlight pool.
+  updateCaches();
+  updateTrail();
+  updateProjectiles(dt);
+  updateCompass();
+  G.lightTimer += dt;
+  if (G.lightTimer > 0.3) {
+    G.lightTimer = 0;
+    updateLights();
+  }
+
+  // The Sky Core grows as shards are carried back to it.
+  const stage = coreStageFor(G.inventory.countOf(100));
+  if (stage > G.stage) {
+    G.stage = stage;
+    ui.toast(`SKY CORE — ${CORE_STAGE_TEXT[stage]}`, 'good');
+    sfx.coreStage(stage);
+    ui.flash('flip');
+  }
+
+  // Loose shards drift upward, then home in. A Gravitite Pick widens the pull.
+  const magnet = G.inventory.hasGear('magnet');
   for (const drop of G.drops) {
     drop.t += dt;
     if (drop.t < 1.6) {
       drop.y += dt * 1.5;
+      if (magnet) {
+        const mx = G.player.x - drop.x;
+        const mz = G.player.z - drop.z;
+        const md = Math.hypot(mx, mz) || 1;
+        if (md < 7) {
+          drop.x += (mx / md) * dt * 2.4;
+          drop.z += (mz / md) * dt * 2.4;
+        }
+      }
     } else {
       const dx = G.player.x - drop.x;
       const dy = G.player.y + 0.9 - drop.y;
       const dz = G.player.z - drop.z;
       const dist = Math.hypot(dx, dy, dz) || 1;
-      const speed = 6;
+      const speed = magnet ? 10 : 6;
       drop.x += (dx / dist) * speed * dt;
       drop.y += (dy / dist) * speed * dt;
       drop.z += (dz / dist) * speed * dt;
-      if (dist < 0.9) {
+      if (dist < (magnet ? 1.6 : 0.9)) {
         drop.collected = true;
         G.inventory.add(100, 1);
         sfx.pickup();
@@ -638,8 +856,9 @@ function updateCamera(dt) {
     cam.x = G.spawn.x + Math.cos(a) * radius;
     cam.z = G.spawn.z + Math.sin(a) * radius;
     cam.y = G.spawn.y + (G.titleHeight ?? 2);
-    const tx = G.spawn.x + 2;
-    const tz = G.spawn.z - 1;
+    const look = G.titleLook ?? { x: G.spawn.x + 2, z: G.spawn.z - 1 };
+    const tx = look.x;
+    const tz = look.z;
     const ty = G.spawn.y + (G.titleLookY ?? 1);
     const dx = tx - cam.x;
     const dy = ty - cam.y;
@@ -672,7 +891,9 @@ function updateCamera(dt) {
 
 function sceneDraw(dt) {
   const sky = updateCamera(dt);
+  if (G.mode === 'play' && G.lights.length === 0) updateLights();
   renderer.rebuild(G.world, 3);
+  const altar = G.features.altar;
   renderer.render({
     camera: G.camera,
     day: sky,
@@ -685,6 +906,11 @@ function sceneDraw(dt) {
     highlight: G.mode === 'play' ? G.target : null,
     heldId: G.inventory.selectedId(),
     handBob: G.handBob,
+    core: altar ? { x: altar.x, y: altar.coreY, z: altar.z, stage: G.stage, night: G.isNight } : null,
+    caches: G.caches,
+    trail: G.trail,
+    projectiles: G.projectiles,
+    lights: G.lights,
   });
 }
 
@@ -918,8 +1144,10 @@ function boot() {
     },
     refreshHud: () => ui.update(G),
     renderOnce: () => sceneDraw(0),
+    updateLights: () => updateLights(),
+    updateCompass: () => updateCompass(),
     stats: () => ({ mode: G.mode, camera: { ...G.camera } }),
-    setClock: (clock) => { G.clock = clock; },
+    setClock: (clock) => { G.clock = clock; G.isNight = !isDaytime(clock); },
     giveShards: (n) => { G.inventory.add(100, n); },
     clearSave: () => { try { window.localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } },
   };

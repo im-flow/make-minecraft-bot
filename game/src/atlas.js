@@ -232,6 +232,37 @@ export function buildAtlas() {
     if (Math.abs(x - 20) < 2 && y > 20) return [120, 84, 48];
     return null;
   });
+  // 29: shard torch (violet flame)
+  tile(pixels, 29, (x, y) => {
+    const dx = x - 16;
+    const dy = y - 20;
+    const d = Math.hypot(dx, dy * 0.9);
+    if (d < 4.4) return [248, 236, 255];
+    if (d < 7.6) return [196, 140, 255];
+    if (d < 10) return [142, 78, 226];
+    if (Math.abs(dx) < 2.6 && y > 22) return [96, 66, 124];
+    return null;
+  });
+  // 30: gravitite pick (violet crystal head on a pale handle)
+  item(30, (x, y) => {
+    const handle = Math.abs(x - (10 + (y / 31) * 12)) < 1.8 && y > 10;
+    if (handle) return [204, 194, 216];
+    const curveY = 8 + Math.abs(x - 16) * 0.5;
+    if (y > curveY - 3 && y < curveY + 2 && x > 3 && x < 29) {
+      return hash3(x, y, 61, 2) > 0.55 ? [240, 222, 255] : [168, 104, 238];
+    }
+    return null;
+  });
+  // 31: gravity anchor (violet ring with a heavy down-spike)
+  item(31, (x, y) => {
+    const ring = Math.abs(Math.hypot(x - 16, y - 13) - 8) < 2.2;
+    if (ring) return hash3(x, y, 62, 1) > 0.5 ? [226, 204, 255] : [150, 96, 224];
+    const shaft = Math.abs(x - 16) < 2.6 && y > 18 && y < 29;
+    if (shaft) return [122, 78, 176];
+    const tip = Math.abs(x - 16) < (29 - y) * 0.9 + 0.8 && y >= 25 && y <= 29;
+    if (tip) return [238, 218, 255];
+    return null;
+  });
 
   ctx.putImageData(image, 0, 0);
   return {

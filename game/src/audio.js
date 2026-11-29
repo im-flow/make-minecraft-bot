@@ -143,8 +143,11 @@ export class Sfx {
     this.tone(150, 0.1, 'sine', 0.16, 90);
   }
 
+  /** A step on leaf litter, stone or turf: the filter opens and closes a little. */
   step() {
-    this.burst(0.07, 520 + Math.random() * 240, 0.1, 'lowpass', 1.4);
+    const roll = Math.random();
+    const freq = roll < 0.3 ? 820 + Math.random() * 260 : roll < 0.6 ? 420 + Math.random() * 160 : 620 + Math.random() * 220;
+    this.burst(0.06 + Math.random() * 0.03, freq, 0.09, 'lowpass', 1.4);
   }
 
   hurt() {
@@ -166,6 +169,36 @@ export class Sfx {
     this.tone(440, 0.1, 'triangle', 0.15);
     this.tone(660, 0.14, 'triangle', 0.15, null, 0.09);
     this.tone(880, 0.18, 'sine', 0.12, null, 0.18);
+    // The ring of a tool coming off the bench.
+    this.burst(0.09, 2600, 0.05, 'bandpass', 3, 0.16);
+  }
+
+  /** A Drift cache spilling its shards. */
+  loot() {
+    this.tone(523, 0.12, 'triangle', 0.14);
+    this.tone(784, 0.16, 'triangle', 0.12, null, 0.08);
+    this.burst(0.12, 3200, 0.05, 'bandpass', 2.4, 0.02);
+  }
+
+  /** A Shade loosing a violet bolt. */
+  shadeShot() {
+    this.tone(760, 0.34, 'sawtooth', 0.07, 210);
+    this.burst(0.28, 1500, 0.1, 'bandpass', 0.8);
+  }
+
+  /** Night falls: a low swell under the drone. */
+  nightfall() {
+    this.tone(98, 1.4, 'sine', 0.11, 65);
+    this.burst(1.1, 260, 0.06, 'lowpass', 0.8, 0.1);
+  }
+
+  /** A Sky Core stage ignites: one rising chord per stage. */
+  coreStage(stage) {
+    const roots = [0, 392, 440, 523];
+    const root = roots[Math.min(roots.length - 1, Math.max(0, stage))];
+    if (!root) return;
+    [1, 1.25, 1.5, 2].forEach((ratio, i) => this.tone(root * ratio, 0.7, 'triangle', 0.1, null, i * 0.07));
+    this.burst(0.9, 2200, 0.05, 'bandpass', 0.7, 0.05);
   }
 
   eat() {

@@ -99,6 +99,8 @@ export class Player {
     this.flipCooldown = 0;
     this.cameraShake = 0;
     this.dead = false;
+    /** Crafted Gravity Anchor: flips freely and never takes fall damage. */
+    this.anchor = false;
   }
 
   get width() {
@@ -145,7 +147,7 @@ export class Player {
 
   /** Invert the player's gravity. Returns true when the flip happened. */
   toggleGravity() {
-    if (this.flipCooldown > 0) return false;
+    if (this.flipCooldown > 0 && !this.anchor) return false;
     this.flip = !this.flip;
     this.vy *= 0.25;
     this.onGround = false;
@@ -197,7 +199,7 @@ export class Player {
     if (hitY) {
       const impact = Math.abs(this.vy);
       this.vy = 0;
-      if (!this.onGround && impact > 15) {
+      if (!this.onGround && impact > 15 && !this.anchor) {
         const damage = Math.round((impact - 15) * 0.85);
         if (damage > 0) events.fall?.(damage);
       }

@@ -143,6 +143,33 @@ export function createDynamicVAO(gl) {
   return { vao, positions, colors };
 }
 
+/**
+ * Upload the nearest torch lights to a chunk program's light uniforms. Returns how many
+ * were sent; the shader supports up to `max` pools at once.
+ */
+export function uploadLights(gl, program, lights, max = 4) {
+  const count = Math.min(max, lights?.length ?? 0);
+  const pos = new Float32Array(max * 3);
+  const color = new Float32Array(max * 3);
+  const range = new Float32Array(max);
+  for (let i = 0; i < count; i += 1) {
+    const light = lights[i];
+    pos[i * 3] = light.x;
+    pos[i * 3 + 1] = light.y;
+    pos[i * 3 + 2] = light.z;
+    const rgb = light.violet ? [0.66, 0.42, 1] : [1, 0.7, 0.34];
+    color[i * 3] = rgb[0];
+    color[i * 3 + 1] = rgb[1];
+    color[i * 3 + 2] = rgb[2];
+    range[i] = light.violet ? 8.5 : 10;
+  }
+  gl.uniform3fv(program.u('uLightPos'), pos);
+  gl.uniform3fv(program.u('uLightColor'), color);
+  gl.uniform1fv(program.u('uLightRange'), range);
+  gl.uniform1i(program.u('uLightCount'), count);
+  return count;
+}
+
 /** Upload a Float32Array into a dynamic VAO's two buffers and draw it as triangles. */
 export function drawDynamic(gl, dyn, positions, colors, mode = gl.TRIANGLES) {
   if (positions.length === 0) return;

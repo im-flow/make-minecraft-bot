@@ -11,7 +11,7 @@ import {
 } from './shaders.js';
 import {
   cameraBasis, createDynamicVAO, createMeshVAO, drawDynamic, makeProgram, multiply,
-  perspective, translation, viewMatrix,
+  perspective, translation, uploadLights, viewMatrix,
 } from './gl.js';
 
 const FOG_NEAR = 46;
@@ -320,9 +320,14 @@ export class Renderer {
     return cache;
   }
 
-  /** Boxes for every mob, loose shard and break particle. */
+  /**
+   * Boxes for every mob, loose shard, cache, projectile and break particle, plus the
+   * camera-facing health bars that make a night fight readable at a glance.
+   */
   buildEntities(scene, geo) {
     const time = scene.time;
+    const camYaw = scene.camera?.yaw ?? 0;
+    const right = [Math.cos(camYaw), 0, -Math.sin(camYaw)];
     for (const mob of scene.mobs) {
       if (mob.dead) continue;
       const def = MOBS[mob.type];
@@ -359,6 +364,83 @@ export class Renderer {
         geo.box(mob.x + 0.12, mob.y + 0.3, mob.z, 0.14, 0.6, 0.14, dark, 1, yaw);
       }
     }
+    // Health bars: a dark rail and a bright fill, always facing the camera.
+    for (const mob of scene.mobs) {
+      if (mob.dead) continue;
+      const def = MOBS[mob.type];
+      const frac = Math.max(0, Math.min(1, mob.health / mob.maxHealth));
+      if (!def.hostile && frac >= 0.999) continue;
+      const barY = mob.y + def.height + 0.5;
+      const w = 0.92;
+      geo.box(mob.x, barY, mob.z, w, 0.17, 0.17, [0.04, 0.03, 0.07], 0.92, camYaw, 1);
+      const color = def.hostile
+        ? (mob.type === 'shade' ? [0.78, 0.42, 1] : [0.98, 0.32, 0.24])
+        : [0.7, 0.92, 0.55];
+      const fw = w * frac;
+      const off = -(w - fw) / 2;
+      geo.box(mob.x + right[0] * off, barY, mob.z + right[2] * off, fw, 0.11, 0.2, color, 1, camYaw, 1);
+      if (mob.burning) {
+        const flick = 0.8 + Math.sin(time * 12 + mob.x) * 0.2;
+        geo.box(mob.x, barY + 0.28, mob.z, 0.3 * flick, 0.36 * flick, 0.3 * flick, [1, 0.55, 0.16], 0.9, time, 1);
+      }
+    }
+
+    // The Sky Core: a pulsing violet heart on its obelisk, dimmed under the night sky.
+    if (scene.core) {
+      const core = scene.core;
+      const pulse = 0.85 + Math.sin(time * 2.6) * 0.15;
+      const light = core.night ? 0.34 : 1;
+      const stage = core.stage;
+      const size = 0.7 + stage * 0.14;
+      const shell = 1.25 + stage * 0.16;
+      geo.box(core.x, core.y, core.z, shell * pulse, shell * pulse, shell * pulse, [0.55, 0.28, 0.95], 0.2 * light, time * 0.8, 1);
+      geo.box(core.x, core.y, core.z, size * pulse, size * pulse, size * pulse, [0.85, 0.65, 1], light, time * 0.8, 1);
+      geo.box(core.x, core.y, core.z, size * 0.45, size * 0.45, size * 0.45, [0.99, 0.94, 1], light, 0, 1);
+      if (stage > 0) {
+        for (let i = 0; i < stage + 1; i += 1) {
+          const a = time * 0.9 + (i / (stage + 1)) * Math.PI * 2;
+          geo.box(core.x + Math.cos(a) * (1.1 + stage * 0.12), core.y + Math.sin(a * 1.3) * 0.35, core.z + Math.sin(a) * (1.1 + stage * 0.12), 0.16, 0.16, 0.16, [0.78, 0.56, 1], 0.9, 0, 1);
+        }
+      }
+      geo.box(core.x, core.y + 3.2, core.z, 0.12, 5.2, 0.12, [0.62, 0.38, 1], 0.12 * light, 0, 1);
+    }
+
+    // Unopened loot caches from the Drift ruins.
+    if (scene.caches) {
+      for (const cache of scene.caches) {
+        if (cache.opened) continue;
+        const bob = Math.sin(time * 2 + cache.x) * 0.08;
+        geo.box(cache.x, cache.y + bob, cache.z, 0.62, 0.5, 0.62, [0.86, 0.62, 0.26], 1, time * 0.7, 1);
+        geo.box(cache.x, cache.y + bob, cache.z, 0.76, 0.62, 0.76, [0.66, 0.36, 1], 0.18, time * 0.7, 1);
+        geo.box(cache.x, cache.y + 0.5 + bob, cache.z, 0.2, 0.2, 0.2, [1, 0.92, 0.7], 0.9, 0, 1);
+      }
+    }
+
+    // The shard trail under the hub: violet motes only reachable with gravity up.
+    if (scene.trail) {
+      for (const t of scene.trail) {
+        if (t.taken) continue;
+        const bob = Math.sin(time * 3 + t.z) * 0.07;
+        geo.box(t.x, t.y + bob, t.z, 0.3, 0.42, 0.3, [0.86, 0.7, 1], 1, time * 2, 1);
+        geo.box(t.x, t.y + bob, t.z, 0.56, 0.68, 0.56, [0.58, 0.34, 1], 0.2, time * 2);
+      }
+    }
+
+    // Shade projectiles and torchlight pools.
+    if (scene.projectiles) {
+      for (const p of scene.projectiles) {
+        geo.box(p.x, p.y, p.z, 0.24, 0.24, 0.24, [0.86, 0.5, 1], 1, 0, 1);
+        geo.box(p.x, p.y, p.z, 0.5, 0.5, 0.5, [0.55, 0.28, 0.95], 0.24, 0, 1);
+      }
+    }
+    if (scene.lights) {
+      for (const light of scene.lights) {
+        const warm = light.violet ? [0.6, 0.4, 1] : [1, 0.72, 0.36];
+        geo.box(light.x, light.y - 0.42, light.z, 6.2, 0.04, 6.2, warm, 0.09, 0, 1);
+        geo.box(light.x, light.y - 0.4, light.z, 3.4, 0.05, 3.4, warm, 0.11, 0, 1);
+      }
+    }
+
     for (const drop of scene.drops) {
       const bob = Math.sin(time * 3 + drop.phase) * 0.06;
       geo.box(drop.x, drop.y + bob, drop.z, 0.22, 0.3, 0.22, rgb(0xc79bff), 1, time * 2 + drop.phase, 1);
@@ -402,6 +484,7 @@ export class Renderer {
     gl.uniform3f(this.skyProgram.u('uHorizon'), day.horizon[0], day.horizon[1], day.horizon[2]);
     gl.uniform3f(this.skyProgram.u('uSunColor'), day.sunColor[0], day.sunColor[1], day.sunColor[2]);
     gl.uniform1f(this.skyProgram.u('uNight'), day.night);
+    gl.uniform1f(this.skyProgram.u('uDusk'), day.dusk ?? 0);
     gl.uniform1f(this.skyProgram.u('uTime'), scene.time);
     gl.bindVertexArray(this.skyVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -424,6 +507,7 @@ export class Renderer {
     gl.uniform1f(cp.u('uFogFar'), FOG_FAR);
     gl.uniform1f(cp.u('uAmbient'), day.ambient);
     gl.uniform1f(cp.u('uAlpha'), 1);
+    uploadLights(gl, cp, scene.lights ?? []);
     for (const chunk of this.chunks.values()) {
       if (!chunk.opaque) continue;
       gl.bindVertexArray(chunk.opaque.vao);
@@ -503,6 +587,7 @@ export class Renderer {
         gl.uniform3f(cp.u('uEye'), 0, 0, 0);
         gl.uniform1f(cp.u('uFogNear'), 500);
         gl.uniform1f(cp.u('uFogFar'), 900);
+        gl.uniform1i(cp.u('uLightCount'), 0);
         gl.bindVertexArray(held.vao);
         gl.drawElements(gl.TRIANGLES, held.count, gl.UNSIGNED_INT, 0);
         gl.bindVertexArray(null);

@@ -48,6 +48,9 @@ export function spawnMob(type, x, y, z) {
     wander: Math.random() * Math.PI * 2,
     moving: Math.random() < 0.5,
     attackCooldown: 0,
+    shootTimer: 1.5 + Math.random() * 3,
+    burning: false,
+    herd: !!def.herd,
     homeX: x,
     homeZ: z,
     hostile: !!def.hostile,
@@ -88,6 +91,7 @@ export function updateMobs(mobs, dt, ctx) {
     const def = MOBS[mob.type];
     mob.hurt = Math.max(0, mob.hurt - dt);
     mob.attackCooldown = Math.max(0, mob.attackCooldown - dt);
+    mob.shootTimer = Math.max(0, (mob.shootTimer ?? 2) - dt);
     mob.timer -= dt;
 
     const dx = player.x - mob.x;
@@ -104,23 +108,36 @@ export function updateMobs(mobs, dt, ctx) {
     }
 
     if (mob.type === 'woolkin') {
-      if (dist < 4.2 && Math.abs(dy) < 2) {
+      const flee = def.flee ?? 4.2;
+      if (dist < flee && Math.abs(dy) < 2.5) {
+        // The whole herd bolts when one of them is startled.
         dirX = -dx / (dist || 1);
         dirZ = -dz / (dist || 1);
+        if (mob.herd) ctx.alertHerd?.(mob);
       } else if (mob.moving) {
         dirX = Math.sin(mob.wander);
         dirZ = Math.cos(mob.wander);
       }
     } else if (ctx.isNight) {
-      if (dist < 26 && Math.abs(dy) < 14) {
+      const repelled = ctx.isRepelled?.(mob) ?? false;
+      if (repelled) {
+        // Violet torchlight: a Shade will not enter it and backs away instead.
+        dirX = -dx / (dist || 1);
+        dirZ = -dz / (dist || 1);
+      } else if (dist < 26 && Math.abs(dy) < 14) {
         dirX = dx / (dist || 1);
         dirZ = dz / (dist || 1);
+        if (def.projectile && mob.shootTimer <= 0 && dist > 4.5 && dist < 24) {
+          mob.shootTimer = def.shootEvery ?? 4;
+          ctx.spawnProjectile?.(mob, def);
+        }
       } else if (mob.moving) {
         dirX = Math.sin(mob.wander);
         dirZ = Math.cos(mob.wander);
       }
     } else {
-      // Daylight burns the night-walkers away.
+      // Daylight burns the night-walkers away; the renderer shows the smoke and sparks.
+      mob.burning = true;
       mob.health -= dt * 5;
       if (mob.health <= 0) {
         mob.dead = true;
@@ -191,6 +208,8 @@ export function chooseSpawn(surfaces, player, min, max, rng) {
   if (!candidates.length) return null;
   return candidates[Math.floor(rng() * candidates.length)];
 }
+
+export { mobBox as mobBounds, blocked as mobBlocked };
 
 /** Spawn a pack of night-walkers on the isles around the player. */
 export function spawnNightPack(mobs, world, surfaces, player, rng, count) {

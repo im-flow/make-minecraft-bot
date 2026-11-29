@@ -104,6 +104,35 @@ export class World {
     return this.columns.has(cx + ':' + cz);
   }
 
+  /**
+   * Every torch within `radius` of a point, for the shader's light pools. Each entry
+   * carries its centre and whether it is a violet Shard Torch.
+   */
+  collectLights(px, py, pz, radius = 17) {
+    const lights = [];
+    const r2 = radius * radius;
+    const x0 = Math.max(0, px - radius);
+    const x1 = Math.min(WORLD.sx - 1, px + radius);
+    const z0 = Math.max(0, pz - radius);
+    const z1 = Math.min(WORLD.sz - 1, pz + radius);
+    const y0 = Math.max(0, py - radius);
+    const y1 = Math.min(WORLD.sy - 1, py + radius);
+    for (let y = y0; y <= y1; y += 1) {
+      for (let z = z0; z <= z1; z += 1) {
+        for (let x = x0; x <= x1; x += 1) {
+          const def = BLOCKS[this.data[x + z * WORLD.sx + y * AREA]];
+          if (!def || !def.light) continue;
+          const dx = x + 0.5 - px;
+          const dy = y + 0.5 - py;
+          const dz = z + 0.5 - pz;
+          if (dx * dx + dy * dy + dz * dz > r2) continue;
+          lights.push({ x: x + 0.5, y: y + 0.5, z: z + 0.5, violet: !!def.violet });
+        }
+      }
+    }
+    return lights;
+  }
+
   /** The block id a stack of the player's would place (water is not placeable by hand). */
   serializableEdits() {
     return Array.from(this.edits.entries());

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OVERUNDER — a floating-island sandbox where gravity is a choice</title>
 <meta name="description" content="OVERUNDER: mine, build and survive a floating-island archipelago where G flips your gravity. Charge the sky core with twelve Gravitite shards.">
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
@@ -21,11 +22,22 @@
     <div id="objective-text">
       <strong id="shard-count">0 / 12</strong>
       <span>Gravitite shards to charge the core</span>
+      <em id="next-stage">NEXT: 4 shards — core ignites</em>
     </div>
   </div>
 
-  <div id="clock">Day 1 · Daylight</div>
+  <div id="clock">
+    <span id="clock-text">Day 1 · Daylight</span>
+    <div id="daybar" title="Sun up / sun down"><i id="daybar-fill"></i><b id="daybar-mark"></b></div>
+  </div>
   <div id="gravity-chip" class="normal"><b>GRAVITY</b><span id="gravity-value">DOWN ↓</span><em>G to flip</em></div>
+
+  <div id="night-wave" class="hidden">NIGHT 1 · 3 HUNTERS</div>
+  <div id="compass" class="hidden">
+    <b id="compass-arrow">▲</b>
+    <span id="compass-name">Mirrormoor Drift</span>
+    <span id="compass-dist">24m</span>
+  </div>
 
   <div id="crosshair"><span class="bar h"></span><span class="bar v"></span><dot></dot><svg id="dig-ring" viewBox="0 0 36 36"><circle cx="18" cy="18" r="15" /></svg></div>
 
@@ -57,14 +69,14 @@
         <button id="btn-help" class="btn">How to play</button>
         <button id="btn-sound" class="btn ghost" title="Toggle sound">Sound: on</button>
       </div>
-      <p class="title-foot">Twelve shards charge the sky core. The void does not forgive.</p>
+      <p class="title-foot">Twelve shards charge the sky core. The void does not forgive. At night, the hunters come.</p>
     </div>
   </section>
 
   <section id="screen-help" class="screen hidden">
     <div class="panel">
       <h2>How to play</h2>
-      <p class="lede">Scavenge a broken archipelago. Charge the sky core with <b>12 Gravitite shards</b> — mined from the glowing violet seams on the <b>undersides</b> of the islands.</p>
+      <p class="lede">Scavenge a broken archipelago. Charge the sky core with <b>12 Gravitite shards</b> — mined from the glowing violet seams on the <b>undersides</b> of the islands, or taken from the three named <b>Drift</b> ruins the bridges lead to.</p>
       <div class="help-grid">
         <div>
           <h3>Controls</h3>
@@ -88,6 +100,8 @@
           <h3>Stay alive</h3>
           <p>Your life and hunger bars drain as you work. Eat <b>Trail Rations</b> (craft from canopy, or take them from a Woolkin). At night, <b>Husks</b> and <b>Shades</b> climb up and hunt. Fall off an island and the void takes two shards.</p>
           <p>Torches keep a camp lit. Picks mine faster. The bridges between clusters are broken — build them back.</p>
+          <h3>Spend shards, or win with them</h3>
+          <p>Every shard you wear is one the core does not get: a <b>Gravitite Pick</b> (mines fast, pulls shards in), a <b>Gravity Anchor</b> (flip with no cooldown, no fall damage) or a <b>Shard Torch</b> (violet light that Shades will not cross).</p>
         </div>
       </div>
       <div class="panel-actions">

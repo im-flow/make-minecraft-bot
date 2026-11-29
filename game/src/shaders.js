@@ -29,6 +29,10 @@ uniform float uFogNear;
 uniform float uFogFar;
 uniform float uAmbient;
 uniform float uAlpha;
+uniform int uLightCount;
+uniform vec3 uLightPos[4];
+uniform vec3 uLightColor[4];
+uniform float uLightRange[4];
 out vec4 outColor;
 void main() {
   vec4 texel = texture(uTex, vUV);
@@ -36,6 +40,15 @@ void main() {
   // Torches bake a shade above 1: they keep their own light at night.
   float ambient = mix(uAmbient, 1.0, clamp((vShade - 1.0) * 4.0, 0.0, 1.0));
   vec3 lit = texel.rgb * vShade * ambient;
+  // A soft pool of warm (or violet) light around every nearby torch.
+  vec3 glow = vec3(0.0);
+  for (int i = 0; i < 4; i++) {
+    if (i >= uLightCount) break;
+    float d = distance(vWorld, uLightPos[i]);
+    float f = clamp(1.0 - d / uLightRange[i], 0.0, 1.0);
+    glow += uLightColor[i] * f * f * 0.42;
+  }
+  lit += texel.rgb * glow * smoothstep(0.15, 0.55, texel.a);
   float fog = smoothstep(uFogNear, uFogFar, distance(vWorld, uEye));
   outColor = vec4(mix(lit, uFogColor, fog), texel.a * uAlpha);
 }`;
@@ -90,6 +103,7 @@ uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uSunColor;
 uniform float uNight;
+uniform float uDusk;
 uniform float uTime;
 out vec4 outColor;
 
@@ -134,6 +148,9 @@ void main() {
   // A warm band along the horizon at dawn and dusk.
   float band = smoothstep(0.35, 0.0, abs(dir.y)) * pow(max(sunDot, 0.0), 3.0);
   base += uSunColor * band * 0.35;
+  // Dusk ember: a wide rose wash low in the sky once the sun starts to set.
+  float ember = smoothstep(0.5, -0.05, abs(dir.y)) * uDusk;
+  base = mix(base, base * 0.9 + vec3(0.72, 0.28, 0.2), ember * 0.28);
 
   outColor = vec4(base, 1.0);
 }`;
