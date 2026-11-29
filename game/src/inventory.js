@@ -108,6 +108,16 @@ export class Inventory {
     this.version += 1;
   }
 
+  /** Does the pack hold a crafted item with this property (magnet, anchor, ...)? */
+  hasGear(prop) {
+    return this.slots.some((slot) => slot && ITEMS[slot.id]?.[prop]);
+  }
+
+  /** How many shards a recipe spends (the core's goal is a real trade-off). */
+  shardCost(recipe) {
+    return recipe.in?.[100] ?? 0;
+  }
+
   canCraft(recipe) {
     for (const [id, count] of Object.entries(recipe.in)) {
       if (this.countOf(Number(id)) < count) return false;

@@ -48,6 +48,7 @@ export function spawnMob(type, x, y, z) {
     wander: Math.random() * Math.PI * 2,
     moving: Math.random() < 0.5,
     attackCooldown: 0,
+    shootCooldown: 1.5 + Math.random() * 2.5,
     homeX: x,
     homeZ: z,
     hostile: !!def.hostile,
@@ -88,6 +89,7 @@ export function updateMobs(mobs, dt, ctx) {
     const def = MOBS[mob.type];
     mob.hurt = Math.max(0, mob.hurt - dt);
     mob.attackCooldown = Math.max(0, mob.attackCooldown - dt);
+    mob.shootCooldown = Math.max(0, (mob.shootCooldown ?? 0) - dt);
     mob.timer -= dt;
 
     const dx = player.x - mob.x;
@@ -104,7 +106,9 @@ export function updateMobs(mobs, dt, ctx) {
     }
 
     if (mob.type === 'woolkin') {
-      if (dist < 4.2 && Math.abs(dy) < 2) {
+      // A herd scatters from the player, and bolts when one of its number is struck.
+      const scared = mob.hurt > 0.2 ? def.flee + 3 : def.flee;
+      if (dist < scared && Math.abs(dy) < 2.5) {
         dirX = -dx / (dist || 1);
         dirZ = -dz / (dist || 1);
       } else if (mob.moving) {
@@ -112,12 +116,21 @@ export function updateMobs(mobs, dt, ctx) {
         dirZ = Math.cos(mob.wander);
       }
     } else if (ctx.isNight) {
-      if (dist < 26 && Math.abs(dy) < 14) {
+      const repelled = ctx.isRepelled?.(mob);
+      if (repelled) {
+        // Violet torchlight burns a Shade's nerve: it backs away instead of closing in.
+        dirX = -dx / (dist || 1);
+        dirZ = -dz / (dist || 1);
+      } else if (dist < 26 && Math.abs(dy) < 14) {
         dirX = dx / (dist || 1);
         dirZ = dz / (dist || 1);
       } else if (mob.moving) {
         dirX = Math.sin(mob.wander);
         dirZ = Math.cos(mob.wander);
+      }
+      if (def.projectile && !repelled && mob.shootCooldown <= 0 && dist < 24 && Math.abs(dy) < 12) {
+        mob.shootCooldown = def.shootEvery;
+        ctx.spawnProjectile?.(mob, def);
       }
     } else {
       // Daylight burns the night-walkers away.
@@ -172,7 +185,7 @@ export function updateMobs(mobs, dt, ctx) {
 
     const eyeDist = Math.hypot(mob.x - player.x, mob.y + def.height * 0.5 - (player.y + 0.9), mob.z - player.z);
     if (def.hostile && ctx.isNight && mob.attackCooldown <= 0 && eyeDist < def.reach + 0.45) {
-      mob.attackCooldown = 1.15;
+      mob.attackCooldown = def.brute ? 1.55 : 1.15;
       ctx.damagePlayer?.(def.damage, mob);
     }
     if (mob.y < 0) mob.dead = true;

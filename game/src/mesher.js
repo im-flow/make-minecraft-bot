@@ -6,8 +6,6 @@
 import { AIR, BLOCKS, CHUNK, TORCH, WATER, WORLD } from './config.js';
 import { tileUV } from './atlas.js';
 
-const TORCH_TILE = 15;
-
 // Corners are in block-local 0/1 coordinates, counter-clockwise seen from outside the face.
 // The UV pairs line up with them: (0,1) is the bottom-left of an upright tile.
 const FACES = [
@@ -95,33 +93,40 @@ function emitFace(world, buffer, bx, by, bz, face, tile, x, y, z, scale = 1, off
   buffer.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
-/** A torch is a narrow post, not a full cube: four sides and a glowing top. */
-function emitTorch(world, buffer, bx, by, bz) {
-  const a = 0.15;
-  const b = 0.85;
-  const h = 0.64;
-  const t = tileUV(TORCH_TILE);
-  const sides = [
-    { corners: [[a, 0, b], [b, 0, b], [b, h, b], [a, h, b]], shade: 0.95 },
-    { corners: [[b, 0, a], [a, 0, a], [a, h, a], [b, h, a]], shade: 0.8 },
-    { corners: [[b, 0, b], [b, 0, a], [b, h, a], [b, h, b]], shade: 0.88 },
-    { corners: [[a, 0, a], [a, 0, b], [a, h, b], [a, h, a]], shade: 0.78 },
+/**
+ * A torch is a cut-out sprite, drawn as two crossed quads that face every direction. Drawing
+ * the sprite over the four sides of a box stretched the flame across the whole block; a cross
+ * keeps the flame small and the post readable from any angle.
+ */
+function emitTorch(world, buffer, bx, by, bz, tile) {
+  const t = tileUV(tile);
+  const cx = bx + 0.5;
+  const cz = bz + 0.5;
+  const y0 = by + 0.02;
+  const y1 = by + 0.96;
+  const half = 0.33;
+  const planes = [
+    { ax: 1, az: 0 },
+    { ax: 0, az: 1 },
   ];
   const uvs = [[0, 1], [1, 1], [1, 0], [0, 0]];
-  for (const side of sides) {
-    const base = buffer.pos.length / 3;
-    for (let i = 0; i < 4; i += 1) {
-      const c = side.corners[i];
-      buffer.vertex(bx + c[0], by + c[1], bz + c[2], uvs[i][0] ? t.u1 : t.u0, uvs[i][1] ? t.v1 : t.v0, side.shade);
+  for (const p of planes) {
+    const corners = [
+      [cx - p.ax * half, y0, cz - p.az * half],
+      [cx + p.ax * half, y0, cz + p.az * half],
+      [cx + p.ax * half, y1, cz + p.az * half],
+      [cx - p.ax * half, y1, cz - p.az * half],
+    ];
+    // Front and back, so a cut-out sprite stays visible from either side.
+    for (const flip of [false, true]) {
+      const base = buffer.pos.length / 3;
+      for (let i = 0; i < 4; i += 1) {
+        const k = flip ? 3 - i : i;
+        buffer.vertex(corners[k][0], corners[k][1], corners[k][2], uvs[k][0] ? t.u1 : t.u0, uvs[k][1] ? t.v1 : t.v0, 1.12);
+      }
+      buffer.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
-    buffer.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
-  const base = buffer.pos.length / 3;
-  const top = [[a, h, a], [a, h, b], [b, h, b], [b, h, a]];
-  for (let i = 0; i < 4; i += 1) {
-    buffer.vertex(bx + top[i][0], by + top[i][1], bz + top[i][2], uvs[i][0] ? t.u1 : t.u0, uvs[i][1] ? t.v1 : t.v0, 1.15);
-  }
-  buffer.index.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
 /**
@@ -140,8 +145,8 @@ export function buildChunkMesh(world, cx, cz) {
         if (id === AIR) continue;
         const block = BLOCKS[id];
         if (!block) continue;
-        if (id === TORCH) {
-          emitTorch(world, opaque, x, y, z);
+        if (block.light && !block.opaque) {
+          emitTorch(world, opaque, x, y, z, block.tiles[0]);
           continue;
         }
         if (block.liquid) {

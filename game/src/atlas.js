@@ -232,6 +232,29 @@ export function buildAtlas() {
     if (Math.abs(x - 20) < 2 && y > 20) return [120, 84, 48];
     return null;
   });
+  // 29: shard torch — a violet flame on a pale stem
+  item(29, (x, y) => {
+    const dx = x - 16;
+    const dy = y - 18;
+    const d = Math.hypot(dx, dy * 0.85);
+    if (d < 4.2) return [240, 226, 255];
+    if (d < 7.4) return [186, 138, 255];
+    if (d < 10) return [124, 78, 206];
+    if (Math.abs(dx) < 2.4 && y > 21) return [188, 178, 206];
+    return null;
+  });
+  // 30: gravitite pick — the violet head of the shard-forged pick
+  item(30, pick([146, 92, 236], [214, 180, 255]));
+  // 31: gravity anchor — a violet ring over a hooked shaft
+  item(31, (x, y) => {
+    const ring = Math.hypot(x - 16, y - 9) < 5 && Math.hypot(x - 16, y - 9) > 2.6;
+    if (ring) return [206, 170, 255];
+    if (Math.abs(x - 16) < 2 && y > 12 && y < 26) return [164, 112, 244];
+    const arm = Math.hypot(x - 16, y - 24) > 7 && Math.hypot(x - 16, y - 24) < 9.5 && y > 22 && y < 30;
+    if (arm) return [150, 98, 226];
+    if ((x === 8 || x === 24) && y > 21 && y < 26) return [188, 146, 255];
+    return null;
+  });
 
   ctx.putImageData(image, 0, 0);
   return {

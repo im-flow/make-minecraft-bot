@@ -104,6 +104,32 @@ export class World {
     return this.columns.has(cx + ':' + cz);
   }
 
+  /** Every glowing block within `radius` of a point, for the renderer's torch light pools. */
+  collectLights(cx, cy, cz, radius, max = 8) {
+    const out = [];
+    const r2 = radius * radius;
+    const x0 = Math.max(0, cx - radius);
+    const x1 = Math.min(WORLD.sx - 1, cx + radius);
+    const y0 = Math.max(0, cy - radius);
+    const y1 = Math.min(WORLD.sy - 1, cy + radius);
+    const z0 = Math.max(0, cz - radius);
+    const z1 = Math.min(WORLD.sz - 1, cz + radius);
+    for (let y = y0; y <= y1; y += 1) {
+      for (let z = z0; z <= z1; z += 1) {
+        for (let x = x0; x <= x1; x += 1) {
+          const block = BLOCKS[this.get(x, y, z)];
+          if (!block?.light) continue;
+          const dx = x + 0.5 - cx;
+          const dy = y + 0.5 - cy;
+          const dz = z + 0.5 - cz;
+          if (dx * dx + dy * dy + dz * dz > r2) continue;
+          out.push({ x: x + 0.5, y: y + 0.75, z: z + 0.5, violet: !!block.violet });
+        }
+      }
+    }
+    return out.slice(0, max);
+  }
+
   /** The block id a stack of the player's would place (water is not placeable by hand). */
   serializableEdits() {
     return Array.from(this.edits.entries());

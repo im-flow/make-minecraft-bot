@@ -187,6 +187,25 @@ export class Sfx {
     }
   }
 
+  loot() {
+    [660, 880, 1174].forEach((n, i) => this.tone(n, 0.18, 'triangle', 0.12, null, i * 0.06));
+  }
+
+  shadeShot() {
+    this.burst(0.26, 620, 0.14, 'bandpass', 3);
+    this.tone(300, 0.3, 'sine', 0.09, 760);
+  }
+
+  nightfall() {
+    this.tone(110, 1.3, 'sine', 0.11, 58);
+    this.tone(82, 1.6, 'triangle', 0.06, 52, 0.12);
+  }
+
+  coreStage(stage) {
+    const notes = [[392, 523], [523, 659], [659, 880], [784, 1046]][Math.min(3, Math.max(0, stage))];
+    notes.forEach((n, i) => this.tone(n, 0.6, 'triangle', 0.11, null, i * 0.18));
+  }
+
   win() {
     const notes = [523, 659, 784, 1046];
     notes.forEach((n, i) => this.tone(n, 0.5, 'triangle', 0.14, null, i * 0.13));

@@ -38,6 +38,7 @@ export const GRAVITITE_ORE = 12;
 export const PLANKS = 13;
 export const TORCH = 14;
 export const SNOW = 15;
+export const SHARD_TORCH = 16;
 
 /**
  * The block catalogue. `tiles` names the atlas tile for the top, side and bottom faces;
@@ -61,6 +62,7 @@ export const BLOCKS = [
   { id: PLANKS, name: 'Planks', tiles: [14, 14, 14], solid: true, opaque: true, hardness: 0.6, drop: PLANKS },
   { id: TORCH, name: 'Glowtorch', tiles: [15, 15, 15], solid: true, opaque: false, cutout: true, hardness: 0.15, drop: TORCH, light: true },
   { id: SNOW, name: 'Rime', tiles: [16, 16, 16], solid: true, opaque: true, hardness: 0.4, drop: SNOW },
+  { id: SHARD_TORCH, name: 'Shard Torch', tiles: [29, 29, 29], solid: true, opaque: false, cutout: true, hardness: 0.15, drop: SHARD_TORCH, light: true, violet: true },
 ];
 
 /** Items that are not blocks. Ids start at 100 so a block and an item never collide. */
@@ -77,6 +79,8 @@ export const ITEMS = {
   109: { id: 109, name: 'Sunmetal Flake', tile: 26, stack: 64 },
   110: { id: 110, name: 'Prism Shard', tile: 27, stack: 64 },
   111: { id: 111, name: 'Sunmetal Blade', tile: 28, damage: 14, stack: 1 },
+  112: { id: 112, name: 'Gravitite Pick', tile: 30, tool: 6.8, damage: 7, magnet: true, stack: 1 },
+  113: { id: 113, name: 'Gravity Anchor', tile: 31, anchor: true, stack: 1 },
 };
 
 /** The name shown for any stack id, block or item. */
@@ -120,6 +124,9 @@ export const RECIPES = [
   { out: 111, count: 1, in: { 109: 2, 101: 1 }, blurb: 'A blade for the night' },
   { out: 106, count: 1, in: { [LEAVES]: 4, 101: 1 }, blurb: 'Packed greens, restores hunger' },
   { out: TORCH, count: 4, in: { 107: 1, 101: 1 }, blurb: 'Light that can be placed' },
+  { out: 112, count: 1, in: { 100: 3, 101: 2 }, shard: true, blurb: 'Mines twice as fast and pulls shards in' },
+  { out: 113, count: 1, in: { 100: 2, 108: 2 }, shard: true, blurb: 'Flip freely, land without harm' },
+  { out: SHARD_TORCH, count: 2, in: { 100: 2, 101: 1 }, shard: true, blurb: 'Violet light; Shades will not cross it' },
 ];
 
 /** The player's body and handling. */
@@ -139,10 +146,33 @@ export const PLAYER = {
 
 /** Mobs: the gentle grazers of day and the two things that hunt at night. */
 export const MOBS = {
-  woolkin: { name: 'Woolkin', health: 14, speed: 2.4, hostile: false, color: 0xd9c9a6, dark: 0xb09a76, height: 1.0, width: 0.8, drop: 106 },
-  husk: { name: 'Husk', health: 34, speed: 3.1, hostile: true, color: 0x6b7a55, dark: 0x44503a, height: 1.75, width: 0.7, damage: 3, reach: 1.7 },
-  shade: { name: 'Shade', health: 22, speed: 3.6, hostile: true, color: 0xb9b3c9, dark: 0x6e6880, height: 1.8, width: 0.65, damage: 4, reach: 1.8 },
+  woolkin: { name: 'Woolkin', health: 14, speed: 2.9, hostile: false, color: 0xd9c9a6, dark: 0xb09a76, height: 1.0, width: 0.8, drop: 106, flee: 6.4, herd: true },
+  husk: { name: 'Husk', health: 46, speed: 2.05, hostile: true, brute: true, color: 0x6b7a55, dark: 0x44503a, height: 1.85, width: 0.78, damage: 5, reach: 2.0, knock: 8, drop: 108 },
+  shade: { name: 'Shade', health: 22, speed: 3.5, hostile: true, color: 0xb9b3c9, dark: 0x6e6880, height: 1.8, width: 0.65, damage: 3, reach: 1.8, projectile: true, shootEvery: 4.2, drop: 110 },
 };
+
+/** The Sky Core's four stages, in shards carried. */
+export const CORE_STAGES = [0, 4, 8, 12];
+export const CORE_STAGE_TEXT = ['CORE DORMANT', 'CORE IGNITES', 'CORE BLAZES', 'CORE SINGS'];
+
+/** Which core stage a shard count has reached (0..3). */
+export function coreStageFor(shards) {
+  let stage = 0;
+  for (let i = 0; i < CORE_STAGES.length; i += 1) if (shards >= CORE_STAGES[i]) stage = i;
+  return stage;
+}
+
+/** Night waves: four hunters the first night, two more each night after. */
+export const NIGHT_BASE_HOSTILES = 4;
+export const NIGHT_HOSTILES_PER_WAVE = 2;
+
+/** Max concurrent hostiles on the `wave`-th night. */
+export function nightHostileCap(wave) {
+  return NIGHT_BASE_HOSTILES + Math.max(0, wave - 1) * NIGHT_HOSTILES_PER_WAVE;
+}
+
+/** The three named Drift ruins, one per outer cluster the hub bridges reach. */
+export const DRIFT_NAMES = ['Mirrormoor Drift', 'The Spine', 'Hollowgate Drift'];
 
 /** How many gravitite shards charge the sky core and win the run. */
 export const SHARDS_TO_WIN = 12;

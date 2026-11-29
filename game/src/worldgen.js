@@ -4,8 +4,8 @@
 // each column records its surface so mobs know where to stand.
 
 import {
-  COAL_ORE, DIAMOND_ORE, DIRT, GOLD_ORE, GRASS, GRAVITITE_ORE, IRON_ORE, LEAVES, LOG,
-  SAND, SNOW, STONE, WATER, WORLD,
+  COAL_ORE, DIAMOND_ORE, DIRT, DRIFT_NAMES, GOLD_ORE, GRASS, GRAVITITE_ORE, IRON_ORE, LEAVES, LOG,
+  PLANKS, SAND, SHARD_TORCH, SNOW, STONE, WATER, WORLD,
 } from './config.js';
 import { fbm2, hash3, makeRng, range } from './noise.js';
 
@@ -160,8 +160,235 @@ function buildBridge(world, rng, ax, az, bx, bz, baseY) {
 }
 
 /**
- * Generate the whole archipelago into `world`. Returns the surface samples and the spawn
- * point, and leaves every touched render column dirty for the first mesh pass.
+ * Dress the islands' bellies: mossy vines hang from the rim and the odd pale stone tooth, so
+ * a flipped player sees more than a smooth grey ceiling.
+ */
+function dressBelly(world, islands) {
+  for (const island of islands) {
+    for (const col of island.columns) {
+      if (hash3(col.x, col.bot, col.z, 221) >= 0.06) continue;
+      const len = 1 + Math.floor(hash3(col.x, 7, col.z, 222) * 4);
+      for (let k = 1; k <= len; k += 1) {
+        if (world.get(col.x, col.bot - k, col.z) !== 0) break;
+        world.putRaw(col.x, col.bot - k, col.z, LEAVES);
+      }
+    }
+  }
+}
+
+/** The highest solid block in a vertical band, or -1. */
+function highestInBand(world, x, z, lo, hi) {
+  for (let y = Math.min(hi, WORLD.sy - 1); y >= Math.max(0, lo); y -= 1) {
+    if (world.isSolid(x, y, z)) return y;
+  }
+  return -1;
+}
+
+/** The lowest solid block in a vertical band, or -1 (the belly of an island). */
+function lowestInBand(world, x, z, lo, hi) {
+  for (let y = Math.max(0, lo); y <= Math.min(hi, WORLD.sy - 1); y += 1) {
+    if (world.isSolid(x, y, z)) return y;
+  }
+  return -1;
+}
+
+/** Empty a box of air, so a built structure never grows through a tree or a pond. */
+function clearAir(world, x0, y0, z0, x1, y1, z1) {
+  for (let y = y0; y <= y1; y += 1) {
+    for (let z = z0; z <= z1; z += 1) {
+      for (let x = x0; x <= x1; x += 1) world.putRaw(x, y, z, 0);
+    }
+  }
+}
+
+/**
+ * The Sky Core altar: a broad stone court, an octagonal plinth, a short obelisk and four
+ * violet torches, with the core itself floating just above the spire. The tower is world
+ * geometry; the pulsing core is drawn by the renderer so it can grow with each stage.
+ */
+function buildSkyCoreAltar(world, spawnX, spawnZ, spawnY) {
+  const ax = spawnX + 8;
+  const az = spawnZ - 5;
+  const found = highestInBand(world, ax, az, spawnY - 10, spawnY + 3);
+  const base = found < 0 ? spawnY - 1 : found;
+  // A level court: fill any hollows and clear the air over them.
+  for (let dz = -4; dz <= 4; dz += 1) {
+    for (let dx = -4; dx <= 4; dx += 1) {
+      for (let y = base + 1; y <= base + 13; y += 1) world.putRaw(ax + dx, y, az + dz, 0);
+      for (let y = base; y >= base - 3; y -= 1) {
+        if (!world.isSolid(ax + dx, y, az + dz)) world.putRaw(ax + dx, y, az + dz, STONE);
+      }
+    }
+  }
+  // The court floor: stone with a violet inlay pointing at the spawn pad.
+  for (let dz = -4; dz <= 4; dz += 1) {
+    for (let dx = -4; dx <= 4; dx += 1) {
+      const edge = Math.max(Math.abs(dx), Math.abs(dz)) === 4;
+      if (edge) world.putRaw(ax + dx, base + 1, az + dz, STONE);
+      else if (dx === 0 && dz > -3 && dz < 2) world.putRaw(ax + dx, base + 1, az + dz, GRAVITITE_ORE);
+      else world.putRaw(ax + dx, base + 1, az + dz, (dx + dz) % 3 === 0 ? PLANKS : STONE);
+    }
+  }
+  // Three narrowing steps and the obelisk.
+  for (let dz = -2; dz <= 2; dz += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) world.putRaw(ax + dx, base + 2, az + dz, STONE);
+  }
+  for (let dz = -1; dz <= 1; dz += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) world.putRaw(ax + dx, base + 3, az + dz, PLANKS);
+  }
+  world.putRaw(ax, base + 4, az, STONE);
+  world.putRaw(ax, base + 5, az, PLANKS);
+  // Four braziers around the plinth.
+  for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) {
+    world.putRaw(ax + dx, base + 2, az + dz, STONE);
+    world.putRaw(ax + dx, base + 3, az + dz, SHARD_TORCH);
+  }
+  return {
+    x: ax + 0.5,
+    y: base + 1.05,
+    z: az + 0.5,
+    groundY: base,
+    coreY: base + 6.5,
+  };
+}
+
+/**
+ * The Underside Garden, built into the hub island's belly: a plank walkway along the
+ * ceiling, hanging vines and violet torches, a trail of loose shards that only exists under
+ * the island, and a small inverted Drift shrine at the far end. Reached only by flipping.
+ */
+function buildUndersideGarden(world, rng, spawnX, spawnZ, spawnY) {
+  let ceiling = -1;
+  for (let y = spawnY - 3; y >= spawnY - 26; y -= 1) {
+    if (world.isSolid(spawnX, y, spawnZ)) ceiling = y;
+    else if (ceiling > 0) break;
+  }
+  if (ceiling < 0) return null;
+  const z0 = spawnZ + 1;
+  const z1 = Math.min(WORLD.sz - 8, spawnZ + 10);
+  const trail = [];
+  for (let z = z0; z <= z1; z += 1) {
+    for (let dx = -3; dx <= 3; dx += 1) {
+      const x = spawnX + dx;
+      // The island's belly, never a block buried inside it.
+      const belly = lowestInBand(world, x, z, ceiling - 4, ceiling + 4);
+      if (belly < 0) continue;
+      const isWalk = Math.abs(dx) <= 2;
+      if (isWalk) world.putRaw(x, belly, z, PLANKS);
+      else if (Math.abs(dx) <= 4 && hash3(x, belly, z, 168) < 0.16) {
+        world.putRaw(x, belly, z, GRAVITITE_ORE);
+      }
+      // Vines hang below the belly at the garden's edges, below the walkway plane.
+      if (Math.abs(dx) === 4 && (z - z0) % 2 === 0) {
+        const len = 1 + Math.floor(hash3(x, belly, z, 171) * 3);
+        for (let k = 1; k <= len; k += 1) {
+          if (world.get(x, belly - k, z) === 0) world.putRaw(x, belly - k, z, LEAVES);
+        }
+      }
+      if (Math.abs(dx) === 3 && (z - z0) % 3 === 1 && world.get(x, belly - 1, z) === 0) {
+        world.putRaw(x, belly - 1, z, SHARD_TORCH);
+      }
+    }
+    trail.push({
+      x: spawnX + 0.5 + Math.sin((z - z0) * 0.9) * 0.65,
+      y: ceiling - 1.35,
+      z: z + 0.5,
+    });
+  }
+  // The inverted shrine: a stair of stone hanging down to a small violet-lit landing.
+  const ix = spawnX + 1;
+  const iz = z1;
+  const iy = lowestInBand(world, ix, iz, ceiling - 3, ceiling + 3);
+  if (iy > 0) {
+    for (let k = 1; k <= 4; k += 1) world.putRaw(ix, iy - k, iz, k === 4 ? PLANKS : STONE);
+    for (let dz = -1; dz <= 1; dz += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        if (world.get(ix + dx, iy - 4, iz + dz) === 0) world.putRaw(ix + dx, iy - 4, iz + dz, PLANKS);
+      }
+    }
+    world.putRaw(ix - 2, iy - 4, iz, SHARD_TORCH);
+    world.putRaw(ix + 2, iy - 4, iz, SHARD_TORCH);
+    // The cache hangs just under the landing, where a flipped player can reach it.
+    const cache = {
+      name: 'The Underdrift',
+      x: ix + 0.5,
+      y: iy - 3.8,
+      z: iz + 0.5,
+      shards: 2,
+      pick: 102,
+      inverted: true,
+    };
+    return { ceiling, trail, cache, x: ix + 0.5, y: iy, z: iz + 0.5 };
+  }
+  return { ceiling, trail, cache: null, x: spawnX + 0.5, y: ceiling, z: spawnZ + 5 };
+}
+
+/**
+ * A ruined Drift: a broken square tower with a doorway facing the hub bridge, a flagged
+ * floor, two exposed Gravitite blocks and a loot cache on the inner plinth. Three of these
+ * are the reason to follow a bridge.
+ */
+function buildDriftRuin(world, cx, cz, gy, name, facing) {
+  const top = gy + 1;
+  clearAir(world, cx - 4, top, cz - 4, cx + 4, top + 9, cz + 4);
+  for (let dz = -3; dz <= 3; dz += 1) {
+    for (let dx = -3; dx <= 3; dx += 1) {
+      // A floor of cracked flagstones over solid rock.
+      for (let y = top - 2; y >= top - 4; y -= 1) {
+        if (!world.isSolid(cx + dx, y, cz + dz)) world.putRaw(cx + dx, y, cz + dz, STONE);
+      }
+      world.putRaw(cx + dx, top, cz + dz, (dx + dz) % 4 === 0 ? PLANKS : STONE);
+      const edge = Math.max(Math.abs(dx), Math.abs(dz)) === 3;
+      if (!edge) continue;
+      // A low broken wall with a doorway on the hub side.
+      const door = facing[0] * dx + facing[1] * dz > 1.2;
+      if (door) continue;
+      const height = 1 + Math.floor(hash3(cx + dx, top, cz + dz, 185) * 2);
+      for (let k = 1; k <= height; k += 1) {
+        if (hash3(cx + dx, top + k, cz + dz, 186) < 0.16) continue;
+        world.putRaw(cx + dx, top + k, cz + dz, k === height ? STONE : PLANKS);
+      }
+    }
+  }
+  // A back tower, taller than the walls, carrying a violet beacon visible from the bridge.
+  for (let k = 1; k <= 5; k += 1) world.putRaw(cx - 2, top + k, cz - 2, k === 5 ? PLANKS : STONE);
+  world.putRaw(cx - 2, top + 6, cz - 2, SHARD_TORCH);
+  // The inner plinth and two violet seams left for the player's pick.
+  for (let dz = -1; dz <= 1; dz += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) world.putRaw(cx + dx, top + 1, cz + dz, STONE);
+  }
+  world.putRaw(cx + 2, top + 1, cz - 2, GRAVITITE_ORE);
+  world.putRaw(cx + 2, top + 2, cz - 2, GRAVITITE_ORE);
+  world.putRaw(cx - 2, top + 1, cz + 2, GRAVITITE_ORE);
+  return {
+    name,
+    x: cx + 0.5,
+    y: top + 1,
+    z: cz + 0.5,
+    cache: { name: `${name} cache`, x: cx + 0.5, y: top + 2.3, z: cz + 0.5, shards: 2, pick: 102 },
+  };
+}
+
+/** A small mirror isle above the hub, its belly drawn out into long stone teeth. */
+function buildMirrorIsle(world, rng, x, y, z) {
+  const columns = carveIsland(world, rng, x, y, z, 7, 6, 'grass');
+  for (const col of columns) {
+    if (Math.hypot(col.x - x, col.z - z) > 5) continue;
+    const len = 1 + Math.floor(hash3(col.x, col.bot, col.z, 191) * 3);
+    for (let k = 1; k <= len; k += 1) {
+      if (world.get(col.x, col.bot - k, col.z) === 0) world.putRaw(col.x, col.bot - k, col.z, STONE);
+    }
+    if (hash3(col.x, 1, col.z, 192) < 0.36 && world.get(col.x, col.bot - 1, col.z) === 0) {
+      world.putRaw(col.x, col.bot - 1, col.z, LEAVES);
+    }
+  }
+  return columns;
+}
+
+/**
+ * Generate the whole archipelago into `world`. Returns the surface samples, the spawn
+ * point, the Sky Core altar, the Underside Garden and the named Drift ruins, and leaves
+ * every touched render column dirty for the first mesh pass.
  */
 export function generateWorld(world, seed) {
   const rng = makeRng(seed ^ 0x9e3779b9);
@@ -199,7 +426,8 @@ export function generateWorld(world, seed) {
     buildBridge(world, rng, a.x, a.z, c.x, c.z, (a.main + c.main) / 2 + b.lift);
   }
 
-  // Ore veins, then the exposed gravitite along every island's underside.
+  // Vines and teeth under the islands, then ore veins and the exposed gravitite belly seams.
+  dressBelly(world, islands);
   for (const island of islands) {
     const stoneCells = island.columns;
     const count = Math.max(4, Math.round(stoneCells.length / 130));
@@ -289,9 +517,49 @@ export function generateWorld(world, seed) {
     }
   }
 
+  // The Sky Core's altar on the spawn isle, and the mirror isle that hangs above it.
+  const altar = buildSkyCoreAltar(world, spawnX, spawnZ, spawnY);
+  buildMirrorIsle(world, rng, spawnX - 20, spawnY + 21, spawnZ - 22);
+
+  // The Underside Garden: ceiling walkway, vines, shard trail and inverted shrine.
+  const underside = buildUndersideGarden(world, rng, spawnX, spawnZ, spawnY);
+
+  // Three named Drift ruins, one on each outer cluster a hub bridge reaches, each with
+  // a loot cache. They sit on the hub-facing edge, so the bridge lands at a place.
+  const ruins = [];
+  const caches = [];
+  for (let i = 0; i < 3; i += 1) {
+    const c = CLUSTERS[i + 1];
+    const dx = CLUSTERS[0].x - c.x;
+    const dz = CLUSTERS[0].z - c.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const facing = [dx / len, dz / len];
+    const rx = c.x + Math.round(facing[0] * 7);
+    const rz = c.z + Math.round(facing[1] * 7);
+    const gy = highestInBand(world, rx, rz, c.main - 8, c.main + 12);
+    if (gy < 0) continue;
+    const ruin = buildDriftRuin(world, rx, rz, gy, DRIFT_NAMES[i], facing);
+    ruins.push(ruin);
+    caches.push(ruin.cache);
+  }
+  if (underside?.cache) {
+    caches.push(underside.cache);
+    ruins.push({
+      name: underside.cache.name,
+      x: underside.cache.x,
+      y: underside.cache.y,
+      z: underside.cache.z,
+      inverted: true,
+    });
+  }
+
   return {
     spawn: { x: spawnX + 0.5, y: spawnY + 0.05, z: spawnZ + 0.5 },
     surfaces,
     clusters: CLUSTERS,
+    altar,
+    underside,
+    ruins,
+    caches,
   };
 }
